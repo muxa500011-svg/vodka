@@ -212,14 +212,20 @@ pub(crate) fn host_list<'a>(this: This) -> Option<&'a crate::host::HostList> {
 /// earlier parts (cut at its value writes and waits), then its current
 /// one. For a submission that runs them at once, which takes only lists
 /// without waits.
-pub(crate) fn host_lists_of<'a>(this: This) -> Vec<&'a crate::host::HostList> {
-    if this.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the title passes one of our lists, closed: nothing records
-    // into it.
-    let list = unsafe { &*this.cast::<List>() };
-    list.earlier.iter().map(|p| &p.host).chain(list.host.as_ref()).collect()
+/// Consume the iterator before detach/reset. In particular, the submission
+/// weight probe can exit early without allocating a Vec for each list.
+pub(crate) fn host_lists_of<'a>(this: This) -> impl Iterator<Item = &'a crate::host::HostList> {
+    // SAFETY: the submitter supplies a closed list or null. As before, the
+    // list and its parts remain borrowed only during submission planning.
+    let list: Option<&'a List> = unsafe { this.cast::<List>().as_ref() };
+    list.into_iter().flat_map(|l| l.earlier.iter().map(|p| &p.host).chain(l.host.as_ref()))
+}
+
+#[test]
+fn host_parts_of_null_and_front_lists_are_empty() {
+    assert_eq!(host_lists_of(std::ptr::null()).count(), 0);
+    let front = boxed(0, std::ptr::null(), Made::Front);
+    assert_eq!(host_lists_of(std::ptr::from_ref(&front.object)).count(), 0);
 }
 
 /// Whether submission of this title list orders the whole batch behind
